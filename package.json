@@ -1,0 +1,10 @@
+{
+  "name": "photopee",
+  "version": "1.0.0",
+  "description": "An ad-free, local, browser-based image editor in the spirit of Photopea.",
+  "private": true,
+  "scripts": {
+    "start": "node server.js"
+  },
+  "license": "MIT"
+}

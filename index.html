@@ -1,0 +1,83 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>PhotoPee</title>
+  <link rel="icon" href="favicon.svg" type="image/svg+xml">
+  <link rel="stylesheet" href="css/style.css">
+</head>
+<body class="no-doc">
+  <div id="app">
+    <header id="menubar"></header>
+    <div id="optionsbar"></div>
+    <div id="main">
+      <aside id="toolbar">
+        <div id="tools"></div>
+        <div id="colors">
+          <button id="fg-swatch" class="swatch fg" aria-label="Foreground colour"></button>
+          <button id="bg-swatch" class="swatch bg" aria-label="Background colour"></button>
+          <button id="swap-colors" class="mini-btn swap" title="Swap colours (X)">⇄</button>
+          <button id="reset-colors" class="mini-btn reset" title="Default colours (D)"><span></span><span></span></button>
+          <input type="color" id="color-input" tabindex="-1" aria-hidden="true">
+        </div>
+      </aside>
+
+      <section id="workspace">
+        <div id="tabs"></div>
+        <div id="viewport">
+          <canvas id="view"></canvas>
+          <div id="welcome">
+            <div class="welcome-card">
+              <img src="favicon.svg" alt="" class="welcome-logo">
+              <h1>PhotoPee</h1>
+              <p class="muted">A private, ad-free image editor that runs on your own computer.</p>
+              <div class="welcome-actions">
+                <button id="welcome-new" class="big-btn"><span class="big-ico">＋</span>New Project</button>
+                <button id="welcome-open" class="big-btn"><span class="big-ico">⤒</span>Open From Computer</button>
+                <button id="welcome-sample" class="big-btn"><span class="big-ico">✦</span>Open Sample Image</button>
+              </div>
+              <p class="muted small">…or drop images anywhere, or paste one with Ctrl+V.<br>Opens PNG, JPG, WebP, GIF, BMP, SVG and PhotoPee projects (.ppee).</p>
+            </div>
+          </div>
+          <div id="drop-hint">Drop to open · drop onto an open image to add as a layer</div>
+        </div>
+        <footer id="statusbar">
+          <span id="status-hint"></span>
+          <span id="status-info"></span>
+          <span id="status-pos"></span>
+          <span id="status-size"></span>
+          <span id="status-zoom"></span>
+        </footer>
+      </section>
+
+      <aside id="panels">
+        <section class="panel" id="history-panel">
+          <header class="panel-header">History</header>
+          <div class="panel-body" id="history-list"></div>
+        </section>
+        <section class="panel" id="layers-panel">
+          <header class="panel-header">Layers</header>
+          <div id="layer-controls"></div>
+          <div class="panel-body" id="layers-list"></div>
+          <footer class="panel-footer" id="layer-buttons"></footer>
+        </section>
+      </aside>
+    </div>
+  </div>
+
+  <input type="file" id="file-input" multiple accept="image/*,.ppee,.json" hidden>
+
+  <script src="js/util.js"></script>
+  <script src="js/icons.js"></script>
+  <script src="js/layer.js"></script>
+  <script src="js/filters.js"></script>
+  <script src="js/selection.js"></script>
+  <script src="js/doc.js"></script>
+  <script src="js/ui.js"></script>
+  <script src="js/io.js"></script>
+  <script src="js/tools.js"></script>
+  <script src="js/dialogs.js"></script>
+  <script src="js/app.js"></script>
+</body>
+</html>
