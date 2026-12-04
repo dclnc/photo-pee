@@ -449,7 +449,11 @@ const App = {
 
   /** Commit or cancel any modal tool state (free transform) before running a command. */
   finishTransient(cmd) {
-    if (this.dragging) this.cancelTool();
+    if (this.transform) {
+      // End a handle drag without throwing away the whole transform session.
+      this.transform.drag = null;
+      this.dragging = false;
+    } else if (this.dragging) this.cancelTool();
     if (this.transform) {
       if (cmd === 'undo' || cmd === 'redo') this.cancelTransform();
       else this.applyTransform();
@@ -1043,15 +1047,27 @@ const App = {
     const d = this.doc, l = d.activeLayer, def = Filters[key];
     if (!l) return;
     if (!l.visible) { UI.toast('The active layer is hidden.'); return; }
+    // Filters that spread pixels (blur) work on a copy grown to cover the
+    // document, so a small layer can bleed past its own edges.
+    let src = l.canvas, sx = l.x, sy = l.y;
+    if (def.expand) {
+      const x0 = Math.min(l.x, 0), y0 = Math.min(l.y, 0);
+      const x1 = Math.max(l.x + l.width, d.width), y1 = Math.max(l.y + l.height, d.height);
+      if (x1 - x0 !== l.width || y1 - y0 !== l.height) {
+        src = createCanvas(x1 - x0, y1 - y0);
+        src.getContext('2d').drawImage(l.canvas, l.x - x0, l.y - y0);
+        sx = x0;
+        sy = y0;
+      }
+    }
     const compute = (values) => {
-      const src = l.canvas;
       const img = src.getContext('2d').getImageData(0, 0, src.width, src.height);
       const out = def.apply(img, values);
       const c = createCanvas(src.width, src.height);
       const cc = c.getContext('2d');
       cc.putImageData(out, 0, 0);
       if (d.selection) {
-        const mask = Sel.forLayer(d.selection, l);
+        const mask = Sel.forLayer(d.selection, { width: src.width, height: src.height, x: sx, y: sy });
         cc.globalCompositeOperation = 'destination-in';
         cc.drawImage(mask, 0, 0);
         const orig = cloneCanvas(src);
@@ -1069,6 +1085,8 @@ const App = {
       l._render = null;
       if (l.type === 'text') l.rasterize();
       l.canvas = c;
+      l.x = sx;
+      l.y = sy;
       d.commit(def.title);
     };
     if (!def.params.length) { commit(compute({})); return; }
@@ -1079,7 +1097,7 @@ const App = {
         else {
           const c = compute(values);
           last = { c, key: JSON.stringify(values) };
-          l._render = (ctx) => ctx.drawImage(c, l.x, l.y);
+          l._render = (ctx) => ctx.drawImage(c, sx, sy);
         }
         d.invalidate();
         this.requestRender();

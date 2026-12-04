@@ -3,6 +3,8 @@
  * History entries are full snapshots that share (immutable) canvases. */
 
 const MAX_HISTORY = 40;
+/* Rough cap on memory held by undo snapshots (RGBA canvases), oldest dropped first. */
+const MAX_HISTORY_BYTES = 1024 * 1024 * 1024;
 
 class Doc {
   constructor(width, height, name = 'Untitled') {
@@ -21,6 +23,9 @@ class Doc {
     this.view = { zoom: 1, x: 0, y: 0 };
     this._comp = null;
     this._tmp = null;
+    /* Bumped whenever document coordinates change meaning (crop, resize,
+     * rotate…), so tools can drop remembered points. */
+    this.geomRev = 0;
   }
 
   static create(w, h, name, fill) {
@@ -96,11 +101,29 @@ class Doc {
     this.history.length = this.historyIndex + 1;
     this.history.push(this.snapshot(label));
     if (this.history.length > MAX_HISTORY) this.history.shift();
+    // Keep at least the current state and one step back, whatever their size.
+    while (this.history.length > 2 && this.historyBytes() > MAX_HISTORY_BYTES) this.history.shift();
     this.historyIndex = this.history.length - 1;
     if (initial) this.markSaved();
     else this.modified = true;
     this.invalidate();
     if (typeof App !== 'undefined') App.onDocChanged(this);
+  }
+
+  /** Estimated memory held by history; canvases shared between snapshots count once. */
+  historyBytes() {
+    const seen = new Set();
+    let bytes = 0;
+    const add = (c) => {
+      if (!c || seen.has(c)) return;
+      seen.add(c);
+      bytes += c.width * c.height * 4;
+    };
+    for (const s of this.history) {
+      add(s.selection);
+      for (const l of s.layers) add(l.canvas);
+    }
+    return bytes;
   }
 
   /** Remember the current history state as the saved one. */
@@ -117,6 +140,7 @@ class Doc {
     const w = this.width, h = this.height;
     this.historyIndex = i;
     this.restore(this.history[i]);
+    this.geomRev++;
     this.modified = this.history[i] !== this.savedSnapshot;
     if (typeof App !== 'undefined') {
       App.onDocChanged(this);
@@ -191,6 +215,7 @@ class Doc {
     if (this.selection) this.setSelection(Sel.translate(this.selection, ox, oy, w, h));
     this.width = w;
     this.height = h;
+    this.geomRev++;
     if (this.selection && (this.selection.width !== w || this.selection.height !== h)) this.setSelection(null);
     this.invalidate();
   }
@@ -209,6 +234,7 @@ class Doc {
   }
 
   scaleTo(nw, nh) {
+    this.geomRev++;
     const sx = nw / this.width, sy = nh / this.height;
     for (const l of this.layers) {
       if (l.type === 'text') l.rasterize();
@@ -251,6 +277,7 @@ class Doc {
 
   /** Rotate or flip the entire document. kind: cw|ccw|180|flipH|flipV */
   transformAll(kind) {
+    this.geomRev++;
     const W = this.width, H = this.height;
     for (const l of this.layers) {
       if (l.type === 'text') l.rasterize();

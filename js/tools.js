@@ -156,8 +156,25 @@ Tools.move = {
     if (this.s) return true; // mid-drag: ignore rather than commit a half-dragged state
     const d = app.doc;
     const step = e.shiftKey ? 10 : 1;
-    l.x += dir[0] * step;
-    l.y += dir[1] * step;
+    const dx = dir[0] * step, dy = dir[1] * step;
+    if (d.selection) {
+      // Like dragging: move only the selected pixels, and the selection with them.
+      if (!l.visible) return true;
+      const fl = d.layerDocCanvas(l);
+      const fc = fl.getContext('2d');
+      fc.globalCompositeOperation = 'destination-in';
+      fc.drawImage(d.selection, 0, 0);
+      if (l.type === 'text') l.rasterize();
+      const bc = l.mutable();
+      bc.globalCompositeOperation = 'destination-out';
+      bc.drawImage(d.selection, -l.x, -l.y);
+      const ctx = l.coverRect(dx, dy, dx + d.width, dy + d.height);
+      ctx.drawImage(fl, dx - l.x, dy - l.y);
+      d.setSelection(Sel.translate(d.selection, dx, dy, d.width, d.height));
+    } else {
+      l.x += dx;
+      l.y += dy;
+    }
     // Coalesce consecutive nudges of one layer so holding a key can't flush the undo history.
     const top = d.history[d.historyIndex];
     if (top && top.label === 'Nudge' && top.nudgeLayer === l.id && d.historyIndex === d.history.length - 1 && d.historyIndex > 0) {
@@ -546,7 +563,7 @@ function makePaintTool(def) {
       if (!l) return;
       this.stroke = this.makeStroke(app, l, e, p);
       if (!this.stroke) return;
-      if (e.shiftKey && this.lastPt && this.lastPt.doc === app.doc) {
+      if (e.shiftKey && this.lastPt && this.lastPt.doc === app.doc && this.lastPt.rev === app.doc.geomRev) {
         this.stroke.lineTo(this.lastPt.x, this.lastPt.y, 1);
       }
       this.stroke.lineTo(p.x, p.y, p.pressure);
@@ -559,7 +576,7 @@ function makePaintTool(def) {
     },
     up(p, e, app) {
       if (!this.stroke) return;
-      this.lastPt = { x: p.x, y: p.y, doc: app.doc };
+      this.lastPt = { x: p.x, y: p.y, doc: app.doc, rev: app.doc.geomRev };
       const s = this.stroke;
       this.stroke = null;
       s.finish(this.label);
@@ -599,12 +616,13 @@ Tools.clone = makePaintTool({
   source: null, offset: null,
   makeStroke(app, l, e, p) {
     if (e.altKey) {
-      this.source = { x: p.x, y: p.y, doc: app.doc };
+      this.source = { x: p.x, y: p.y, doc: app.doc, rev: app.doc.geomRev };
       this.offset = null;
       UI.toast('Clone source set');
       return null;
     }
-    if (!this.source || this.source.doc !== app.doc) {
+    if (!this.source || this.source.doc !== app.doc || this.source.rev !== app.doc.geomRev) {
+      this.source = null;
       UI.toast('Alt+click to set a clone source first.');
       return null;
     }
@@ -621,7 +639,7 @@ Tools.clone = makePaintTool({
   overlay(ctx, app) {
     let q = null;
     if (this.stroke && app.hover && this.offset) q = { x: app.hover.x + this.offset.x, y: app.hover.y + this.offset.y };
-    else if (this.source && this.source.doc === app.doc && !this.stroke) q = this.source;
+    else if (this.source && this.source.doc === app.doc && this.source.rev === app.doc.geomRev && !this.stroke) q = this.source;
     if (!q) return;
     const s = app.toScreen(q.x, q.y);
     ctx.save();
