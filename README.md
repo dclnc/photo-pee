@@ -4,7 +4,13 @@ A free, ad-free image editor in the spirit of [Photopea](https://www.photopea.co
 
 ![PhotoPee screenshot](docs/screenshot.png)
 
-## Running it
+## Use it online
+
+PhotoPee is also hosted on GitHub Pages: **https://dclnc.github.io/photo-pee/**
+
+It's the same app. Everything still runs in your browser and your images are never uploaded anywhere. Because the page is served over HTTPS, Chrome and Edge get the native **Save As** dialog there too.
+
+## Running it locally
 
 There is **nothing to install** and no dependencies. Use one of these:
 
@@ -72,3 +78,7 @@ server.js         optional zero-dependency localhost server
 **Undo.** History entries are full snapshots of the document. They stay cheap because they share layer canvases: canvases are never modified in place. Each edit first swaps in a fresh copy (`Layer.mutable()` / `coverRect()` / `prepareForPaint()`), so unchanged layers cost nothing to keep around.
 
 **Selections** are document-sized alpha masks. The marching ants are computed once per selection change, as vector edges, so they stay crisp at any zoom level.
+
+## Deploying to GitHub Pages
+
+`.github/workflows/pages.yml` publishes the app (`index.html`, `favicon.svg`, `css/`, `js/`) every time `main` changes. To turn it on for a repository the first time, go to **Settings → Pages** and set **Source** to **GitHub Actions**. You can also run the workflow by hand from the **Actions** tab.
