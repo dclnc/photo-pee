@@ -63,14 +63,40 @@ const IO = {
 
   async loadProject(file) {
     const data = JSON.parse(await file.text());
-    if (!data || !Array.isArray(data.layers) || !data.width || !data.height) throw new Error('Not a PhotoPee project');
-    const doc = new Doc(data.width, data.height, data.name || baseName(file.name));
+    if (!data || !Array.isArray(data.layers)) throw new Error('Not a PhotoPee project');
+    const W = Math.round(Number(data.width)), H = Math.round(Number(data.height));
+    if (!(W >= 1 && W <= MAX_DIM && H >= 1 && H <= MAX_DIM)) throw new Error('Not a PhotoPee project');
+    const name = typeof data.name === 'string' && data.name ? data.name : baseName(file.name);
+    const doc = new Doc(W, H, name);
+    const num = (v, fallback) => (Number.isFinite(Number(v)) ? Number(v) : fallback);
     for (const ld of data.layers) {
+      // Project files are untrusted: only embedded images, never remote URLs
+      // (which would leak a request and taint the canvas), and only known fields.
+      if (!ld || typeof ld.data !== 'string' || !/^data:image\//i.test(ld.data)) throw new Error('Invalid layer data');
       const canvas = imageToCanvas(await loadImage(ld.data));
-      doc.layers.push(new Layer({ ...ld, canvas, id: undefined }));
+      const t = ld.text;
+      const isText = ld.type === 'text' && t && typeof t === 'object' && typeof t.text === 'string';
+      doc.layers.push(new Layer({
+        name: String(ld.name ?? 'Layer'),
+        canvas,
+        x: num(ld.x, 0), y: num(ld.y, 0),
+        visible: ld.visible !== false,
+        opacity: clamp(num(ld.opacity, 1), 0, 1),
+        blend: BLEND_MODES.some(([m]) => m === ld.blend) ? ld.blend : 'source-over',
+        type: isText ? 'text' : 'raster',
+        text: isText ? {
+          text: t.text,
+          font: typeof t.font === 'string' ? t.font : 'Arial',
+          size: clamp(num(t.size, 48), 1, 2000),
+          color: typeof t.color === 'string' ? t.color : '#000000',
+          bold: !!t.bold, italic: !!t.italic,
+          align: ['left', 'center', 'right'].includes(t.align) ? t.align : 'left',
+        } : null,
+      }));
     }
     if (!doc.layers.length) doc.layers.push(new Layer({ name: 'Layer 1', canvas: createCanvas(doc.width, doc.height) }));
-    doc.activeIndex = clamp(data.activeIndex ?? doc.layers.length - 1, 0, doc.layers.length - 1);
+    const last = doc.layers.length - 1;
+    doc.activeIndex = Number.isInteger(data.activeIndex) ? clamp(data.activeIndex, 0, last) : last;
     doc.commit('Open', true);
     return doc;
   },
@@ -91,8 +117,11 @@ const IO = {
     const mime = { png: 'image/png', jpg: 'image/jpeg', webp: 'image/webp' }[format];
     const canvas = IO.flatten(doc, format === 'jpg' ? '#ffffff' : null);
     const blob = await canvasToBlob(canvas, mime, quality);
-    if (!blob) throw new Error('Your browser could not encode this format');
-    await IO.save(blob, `${name}.${format}`, format.toUpperCase() + ' image', { [mime]: ['.' + format.replace('jpg', 'jpg')] });
+    // Unsupported types silently fall back to PNG rather than failing.
+    if (!blob || blob.type !== mime) throw new Error('Your browser could not encode this format');
+    const ext = format === 'jpg' ? /\.jpe?g$/i : new RegExp(`\\.${format}$`, 'i');
+    name = name.replace(ext, '') || doc.name;
+    await IO.save(blob, `${name}.${format}`, format.toUpperCase() + ' image', { [mime]: ['.' + format] });
   },
 
   /** Save via the native "Save as" dialog when available, otherwise download. */

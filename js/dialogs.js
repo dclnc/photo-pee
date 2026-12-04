@@ -7,6 +7,16 @@ function numInput(value, min = 1, max = MAX_DIM) {
   return el('input', { type: 'number', class: 'num wide', min, max, step: 1, value });
 }
 
+/** Read a width/height pair; returns null (after a toast) if either is invalid. */
+function readSize(w, h) {
+  const W = Math.round(Number(w.value)), H = Math.round(Number(h.value));
+  if (w.value.trim() === '' || h.value.trim() === '' || !(W >= 1 && W <= MAX_DIM && H >= 1 && H <= MAX_DIM)) {
+    UI.toast(`Width and height must be between 1 and ${MAX_DIM} px`);
+    return null;
+  }
+  return [W, H];
+}
+
 const Dialogs = {
   newDocument() {
     const presets = [
@@ -54,7 +64,9 @@ const Dialogs = {
         {
           label: 'Create', primary: true,
           onClick: () => {
-            const W = clamp(Math.round(+w.value) || 1, 1, MAX_DIM), H = clamp(Math.round(+h.value) || 1, 1, MAX_DIM);
+            const size = readSize(w, h);
+            if (!size) return false;
+            const [W, H] = size;
             const fill = { white: '#ffffff', transparent: null, fg: App.fg, bg: App.bg }[bg.value];
             App.addDoc(Doc.create(W, H, name.value.trim() || 'Untitled', fill));
           },
@@ -93,7 +105,9 @@ const Dialogs = {
         {
           label: 'OK', primary: true,
           onClick: () => {
-            const W = clamp(Math.round(+w.value) || 1, 1, MAX_DIM), H = clamp(Math.round(+h.value) || 1, 1, MAX_DIM);
+            const size = readSize(w, h);
+            if (!size) return false;
+            const [W, H] = size;
             if (W === d.width && H === d.height) return;
             d.scaleTo(W, H);
             d.commit('Image Size');
@@ -131,7 +145,9 @@ const Dialogs = {
         {
           label: 'OK', primary: true,
           onClick: () => {
-            const W = clamp(Math.round(+w.value) || 1, 1, MAX_DIM), H = clamp(Math.round(+h.value) || 1, 1, MAX_DIM);
+            const size = readSize(w, h);
+            if (!size) return false;
+            const [W, H] = size;
             if (W === d.width && H === d.height) return;
             const ox = Math.round(((W - d.width) * anchor[0]) / 2), oy = Math.round(((H - d.height) * anchor[1]) / 2);
             d.resizeCanvas(W, H, ox, oy);
@@ -224,6 +240,10 @@ const Dialogs = {
           label: 'OK', primary: true,
           onClick: () => {
             if (!t.text.trim()) {
+              if (!isNew && d.layers.length === 1) {
+                UI.toast('Cannot delete the only layer');
+                return false;
+              }
               d.layers.splice(d.layers.indexOf(layer), 1);
               d.activeIndex = clamp(isNew ? prevActive : d.activeIndex - 1, 0, d.layers.length - 1);
               if (isNew) { d.invalidate(); App.updateUI(); App.requestRender(); return; }
