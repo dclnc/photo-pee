@@ -340,7 +340,7 @@ const Filters = {
 
   /* ----- Filters (Filter menu) ----- */
   gaussianBlur: {
-    title: 'Gaussian Blur', group: 'filter',
+    title: 'Gaussian Blur', group: 'filter', expand: true,
     params: [{ id: 'radius', label: 'Radius', min: 0.1, max: 100, step: 0.1, value: 4, unit: 'px' }],
     apply(img, p) { return blurImageData(img, p.radius); },
   },

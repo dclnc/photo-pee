@@ -1,8 +1,6 @@
 'use strict';
 /* Application dialogs. */
 
-const MAX_DIM = 16384;
-
 function numInput(value, min = 1, max = MAX_DIM) {
   return el('input', { type: 'number', class: 'num wide', min, max, step: 1, value });
 }
@@ -12,6 +10,10 @@ function readSize(w, h) {
   const W = Math.round(Number(w.value)), H = Math.round(Number(h.value));
   if (w.value.trim() === '' || h.value.trim() === '' || !(W >= 1 && W <= MAX_DIM && H >= 1 && H <= MAX_DIM)) {
     UI.toast(`Width and height must be between 1 and ${MAX_DIM} px`);
+    return null;
+  }
+  if (sizeTooBig(W, H)) {
+    UI.toast(`That is too large: documents can be ${SIZE_LIMIT_TEXT}`);
     return null;
   }
   return [W, H];

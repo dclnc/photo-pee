@@ -110,10 +110,19 @@ function imageToCanvas(img) {
   return c;
 }
 
+/* Largest document / image the editor will create or open. */
+const MAX_DIM = 16384;
+const MAX_AREA = 100e6; // 100 megapixels ≈ 400 MB per full-size canvas
+const sizeTooBig = (w, h) => w > MAX_DIM || h > MAX_DIM || w * h > MAX_AREA;
+const SIZE_LIMIT_TEXT = `up to ${MAX_DIM} px per side and ${MAX_AREA / 1e6} megapixels in total`;
+
 async function blobToCanvas(blob) {
   const url = URL.createObjectURL(blob);
   try {
-    return imageToCanvas(await loadImage(url));
+    const img = await loadImage(url);
+    const w = img.naturalWidth || img.width, h = img.naturalHeight || img.height;
+    if (sizeTooBig(w, h)) throw new Error(`image is too large (${w} × ${h}); the limit is ${SIZE_LIMIT_TEXT}`);
+    return imageToCanvas(img);
   } finally {
     URL.revokeObjectURL(url);
   }
@@ -150,7 +159,11 @@ function comboFromEvent(e) {
   if (e.altKey) parts.push('alt');
   if (e.shiftKey) parts.push('shift');
   let key;
-  if (e.code && e.code.startsWith('Key')) key = e.code.slice(3).toLowerCase();
+  // Prefer the typed character so shortcuts follow the user's layout (AZERTY,
+  // Dvorak…); fall back to the physical key when it isn't a Latin letter
+  // (non-Latin layouts, Alt combos on macOS).
+  if (e.key && /^[a-z]$/i.test(e.key)) key = e.key.toLowerCase();
+  else if (e.code && e.code.startsWith('Key')) key = e.code.slice(3).toLowerCase();
   else if (e.code && e.code.startsWith('Digit')) key = e.code.slice(5);
   else if (e.code === 'NumpadAdd' || e.key === '+') key = '=';
   else if (e.code === 'NumpadSubtract') key = '-';

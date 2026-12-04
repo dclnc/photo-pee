@@ -65,7 +65,8 @@ const IO = {
     const data = JSON.parse(await file.text());
     if (!data || !Array.isArray(data.layers)) throw new Error('Not a PhotoPee project');
     const W = Math.round(Number(data.width)), H = Math.round(Number(data.height));
-    if (!(W >= 1 && W <= MAX_DIM && H >= 1 && H <= MAX_DIM)) throw new Error('Not a PhotoPee project');
+    if (!(W >= 1 && H >= 1)) throw new Error('Not a PhotoPee project');
+    if (sizeTooBig(W, H)) throw new Error(`project is too large (${W} × ${H}); the limit is ${SIZE_LIMIT_TEXT}`);
     const name = typeof data.name === 'string' && data.name ? data.name : baseName(file.name);
     const doc = new Doc(W, H, name);
     const num = (v, fallback) => (Number.isFinite(Number(v)) ? Number(v) : fallback);
