@@ -15,6 +15,10 @@ const { exec } = require('child_process');
 const ROOT = __dirname;
 const args = process.argv.slice(2);
 let port = Number(process.env.PORT) || Number(args.find((a) => /^\d+$/.test(a))) || 5170;
+if (!Number.isInteger(port) || port < 1 || port > 65535) {
+  console.error(`Invalid port ${port}; using 5170 instead.`);
+  port = 5170;
+}
 const shouldOpen = !args.includes('--no-open');
 
 const TYPES = {
@@ -29,6 +33,10 @@ const TYPES = {
 const ALLOWED = [/^\/index\.html$/, /^\/favicon\.svg$/, /^\/css\/[\w.-]+$/, /^\/js\/[\w.-]+$/];
 
 const server = http.createServer((req, res) => {
+  if (req.method !== 'GET' && req.method !== 'HEAD') {
+    res.writeHead(405, { Allow: 'GET, HEAD' }).end('Method not allowed');
+    return;
+  }
   let pathname;
   try {
     pathname = decodeURIComponent(new URL(req.url, 'http://localhost').pathname);
@@ -74,7 +82,8 @@ server.on('error', (err) => {
 });
 
 server.on('listening', () => {
-  const url = `http://localhost:${port}/`;
+  // Use the literal address we bound to: `localhost` may resolve to ::1.
+  const url = `http://127.0.0.1:${port}/`;
   console.log(`\n  PhotoPee is running at ${url}\n  Press Ctrl+C to stop.\n`);
   if (shouldOpen) openBrowser(url);
 });

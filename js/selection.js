@@ -25,7 +25,9 @@ const Sel = {
 
   /** Combine an existing selection with a new shape. mode: replace|add|subtract|intersect */
   combine(old, shape, mode) {
-    if (!old || mode === 'replace') return shape;
+    if (mode === 'replace') return shape;
+    // Subtracting from / intersecting with nothing leaves nothing.
+    if (!old) return mode === 'add' ? shape : null;
     const c = cloneCanvas(old);
     const ctx = c.getContext('2d');
     ctx.globalCompositeOperation =
@@ -168,22 +170,45 @@ const Sel = {
     };
   },
 
-  /** Feather / expand / contract via blur + threshold. */
+  /** Feather (blur) or expand / contract (exact dilate / erode by `radius` px). */
   modify(sel, kind, radius) {
     const w = sel.width, h = sel.height;
     const img = getImageData(sel);
-    const sigma = kind === 'feather' ? radius / 2 : radius / 2;
-    const out = Filters.gaussianBlur.apply(img, { radius: sigma });
-    const d = out.data;
-    for (let i = 0; i < d.length; i += 4) {
-      let a = d[i + 3];
-      if (kind === 'expand') a = a > 6 ? 255 : 0;
-      else if (kind === 'contract') a = a > 249 ? 255 : 0;
-      d[i] = d[i + 1] = d[i + 2] = 255;
-      d[i + 3] = a;
-    }
     const c = createCanvas(w, h);
-    c.getContext('2d').putImageData(out, 0, 0);
+    if (kind === 'feather') {
+      const out = Filters.gaussianBlur.apply(img, { radius: radius / 2 });
+      const d = out.data;
+      for (let i = 0; i < d.length; i += 4) d[i] = d[i + 1] = d[i + 2] = 255;
+      c.getContext('2d').putImageData(out, 0, 0);
+      return c;
+    }
+    const r = Math.max(1, Math.round(radius));
+    const expand = kind === 'expand';
+    const d = img.data;
+    // Binary mask; for contract we dilate the unselected area instead.
+    let cur = new Uint8Array(w * h);
+    for (let i = 0; i < cur.length; i++) cur[i] = (d[i * 4 + 3] >= 128) === expand ? 1 : 0;
+    // Separable dilation with a (2r+1) window using prefix sums. Pixels outside
+    // the canvas count as 0, so contracting never eats in from the canvas edge.
+    const pass = (src, len, count, stride, lineStride) => {
+      const dst = new Uint8Array(src.length);
+      const pre = new Int32Array(len + 1);
+      for (let l = 0; l < count; l++) {
+        const base = l * lineStride;
+        for (let k = 0; k < len; k++) pre[k + 1] = pre[k] + src[base + k * stride];
+        for (let k = 0; k < len; k++) {
+          dst[base + k * stride] = pre[Math.min(len, k + r + 1)] - pre[Math.max(0, k - r)] > 0 ? 1 : 0;
+        }
+      }
+      return dst;
+    };
+    cur = pass(cur, w, h, 1, w);
+    cur = pass(cur, h, w, w, 1);
+    for (let i = 0; i < cur.length; i++) {
+      d[i * 4] = d[i * 4 + 1] = d[i * 4 + 2] = 255;
+      d[i * 4 + 3] = (cur[i] === 1) === expand ? 255 : 0;
+    }
+    c.getContext('2d').putImageData(img, 0, 0);
     return c;
   },
 

@@ -63,22 +63,55 @@ function boxBlurV(src, dst, w, h, r) {
   }
 }
 
+/** One separable pass of a true Gaussian kernel (used for small sigma, where
+ * the box approximation degenerates to a no-op). */
+function gaussPass(src, dst, w, h, kernel, horizontal) {
+  const r = (kernel.length - 1) >> 1;
+  for (let y = 0; y < h; y++) {
+    for (let x = 0; x < w; x++) {
+      let c0 = 0, c1 = 0, c2 = 0, c3 = 0;
+      for (let k = -r; k <= r; k++) {
+        const j = (horizontal ? y * w + clamp(x + k, 0, w - 1) : clamp(y + k, 0, h - 1) * w + x) * 4;
+        const kv = kernel[k + r];
+        c0 += src[j] * kv; c1 += src[j + 1] * kv; c2 += src[j + 2] * kv; c3 += src[j + 3] * kv;
+      }
+      const i = (y * w + x) * 4;
+      dst[i] = c0; dst[i + 1] = c1; dst[i + 2] = c2; dst[i + 3] = c3;
+    }
+  }
+}
+
+function gaussKernel(sigma) {
+  const r = Math.max(1, Math.ceil(sigma * 3));
+  const k = new Float32Array(r * 2 + 1);
+  let sum = 0;
+  for (let i = -r; i <= r; i++) sum += (k[i + r] = Math.exp(-(i * i) / (2 * sigma * sigma)));
+  for (let i = 0; i < k.length; i++) k[i] /= sum;
+  return k;
+}
+
 /** Gaussian blur (3 box passes) on premultiplied alpha. Returns a new ImageData. */
 function blurImageData(img, sigma) {
   const { width: w, height: h, data: d } = img;
   const out = new ImageData(w, h);
-  if (sigma < 0.3) { out.data.set(d); return out; }
+  if (!(sigma >= 0.1)) { out.data.set(d); return out; }
   const n = w * h;
   const a = new Float32Array(n * 4), b = new Float32Array(n * 4);
   for (let i = 0; i < n * 4; i += 4) {
     const al = d[i + 3] / 255;
     a[i] = d[i] * al; a[i + 1] = d[i + 1] * al; a[i + 2] = d[i + 2] * al; a[i + 3] = d[i + 3];
   }
-  for (const size of boxesForGauss(sigma, 3)) {
-    const r = (size - 1) >> 1;
-    if (r < 1) continue;
-    boxBlurH(a, b, w, h, r);
-    boxBlurV(b, a, w, h, r);
+  if (sigma < 1.5) {
+    const kernel = gaussKernel(sigma);
+    gaussPass(a, b, w, h, kernel, true);
+    gaussPass(b, a, w, h, kernel, false);
+  } else {
+    for (const size of boxesForGauss(sigma, 3)) {
+      const r = (size - 1) >> 1;
+      if (r < 1) continue;
+      boxBlurH(a, b, w, h, r);
+      boxBlurV(b, a, w, h, r);
+    }
   }
   const o = out.data;
   for (let i = 0; i < n * 4; i += 4) {
@@ -103,7 +136,10 @@ function convolve3(img, k, offset = 0, divisor = 1) {
       for (let dy = -1; dy <= 1; dy++) {
         const yy = clamp(y + dy, 0, h - 1);
         for (let dx = -1; dx <= 1; dx++, ki++) {
-          const j = (yy * w + clamp(x + dx, 0, w - 1)) * 4;
+          let j = (yy * w + clamp(x + dx, 0, w - 1)) * 4;
+          // Fully transparent neighbours have no meaningful colour (they read
+          // back as black), so treat them as the centre pixel's colour.
+          if (s[j + 3] === 0) j = i;
           const kv = k[ki];
           r += s[j] * kv; g += s[j + 1] * kv; b += s[j + 2] * kv;
         }
@@ -364,9 +400,12 @@ const Filters = {
           const ey = Math.min(by + s, h), ex = Math.min(bx + s, w);
           for (let y = by; y < ey; y++) for (let x = bx; x < ex; x++) {
             const i = (y * w + x) * 4;
-            r += d[i]; g += d[i + 1]; b += d[i + 2]; a += d[i + 3]; n++;
+            const al = d[i + 3];
+            r += d[i] * al; g += d[i + 1] * al; b += d[i + 2] * al; a += al; n++;
           }
-          r /= n; g /= n; b /= n; a /= n;
+          // Alpha-weighted average so transparent pixels don't darken the cell.
+          if (a > 0) { r /= a; g /= a; b /= a; }
+          a /= n;
           for (let y = by; y < ey; y++) for (let x = bx; x < ex; x++) {
             const i = (y * w + x) * 4;
             d[i] = r; d[i + 1] = g; d[i + 2] = b; d[i + 3] = a;
