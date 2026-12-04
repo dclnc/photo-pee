@@ -48,7 +48,8 @@ const UI = {
   select({ options, value, onChange }) {
     const s = el('select', null, options.map(([v, l]) => el('option', { value: v }, l)));
     s.value = value;
-    s.addEventListener('change', () => onChange?.(s.value));
+    // Blur afterwards so keyboard shortcuts work again (and don't type-ahead the select).
+    s.addEventListener('change', () => { onChange?.(s.value); s.blur(); });
     return s;
   },
 
@@ -88,8 +89,10 @@ const UI = {
       onClose?.();
     }
     api.onKey = (e) => {
+      if (e.isComposing || e.keyCode === 229) return; // IME is confirming a composition
+      const inside = box.contains(e.target);
       if (e.key === 'Escape') { e.preventDefault(); cancel(); }
-      else if (e.key === 'Enter' && e.target.tagName !== 'TEXTAREA' && e.target.tagName !== 'BUTTON') {
+      else if (e.key === 'Enter' && !(inside && (e.target.tagName === 'TEXTAREA' || e.target.tagName === 'BUTTON'))) {
         const p = buttons.find((b) => b.primary);
         if (p) { e.preventDefault(); run(p); }
       }
@@ -115,6 +118,8 @@ const UI = {
     setTimeout(() => {
       const f = body.querySelector('[autofocus], input:not([type=range]):not([type=checkbox]), textarea, select');
       if (f) { f.focus(); if (f.select && f.type !== 'number') f.select?.(); }
+      // Take focus off whatever opened the dialog so Enter can't re-trigger it.
+      else (footer.querySelector('.primary') || footer.querySelector('button') || box.querySelector('button'))?.focus();
     }, 0);
     return api;
   },
@@ -386,9 +391,11 @@ const Panels = {
       });
       row.addEventListener('dragleave', () => row.classList.remove('drop-above', 'drop-below'));
       row.addEventListener('drop', (e) => {
-        const from = +e.dataTransfer.getData('text/x-layer');
         row.classList.remove('drop-above', 'drop-below');
-        if (isNaN(from)) return;
+        // File drops also land here; let them bubble to the window handler.
+        if (!e.dataTransfer.types.includes('text/x-layer')) return;
+        const from = parseInt(e.dataTransfer.getData('text/x-layer'), 10);
+        if (!(from >= 0 && from < doc.layers.length)) return;
         e.preventDefault();
         e.stopPropagation();
         const r = row.getBoundingClientRect();

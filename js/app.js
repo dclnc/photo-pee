@@ -152,8 +152,17 @@ const Commands = {
     const i = d.activeIndex;
     if (!l || i <= 0) { UI.toast('There is no layer below to merge into.'); return; }
     const lower = d.layers[i - 1];
+    if (!lower.visible) { UI.toast('The layer below is hidden.'); return; }
     if (lower.type === 'text') lower.rasterize();
     const ctx = lower.coverRect(l.x, l.y, l.x + l.width, l.y + l.height);
+    if (lower.opacity < 1) {
+      // Bake the lower layer's opacity so the upper layer keeps its own.
+      const own = cloneCanvas(lower.canvas);
+      ctx.clearRect(0, 0, own.width, own.height);
+      ctx.globalAlpha = lower.opacity;
+      ctx.drawImage(own, 0, 0);
+      lower.opacity = 1;
+    }
     if (l.visible) {
       ctx.globalAlpha = l.opacity;
       ctx.globalCompositeOperation = l.blend;
@@ -255,6 +264,17 @@ const TOOL_KEYS = {};
 for (const id of TOOL_ORDER) {
   const k = Tools[id].hotkey.toLowerCase();
   (TOOL_KEYS[k] = TOOL_KEYS[k] || []).push(id);
+}
+
+/** True if two canvases hold (near-)identical pixels; tolerates PNG round-trip rounding. */
+function sameCanvasPixels(a, b) {
+  if (a.width !== b.width || a.height !== b.height) return false;
+  const da = getImageData(a).data, db = getImageData(b).data;
+  for (let i = 0; i < da.length; i += 4) {
+    if (Math.abs(da[i + 3] - db[i + 3]) > 2) return false;
+    if (da[i + 3] > 8 && (Math.abs(da[i] - db[i]) > 3 || Math.abs(da[i + 1] - db[i + 1]) > 3 || Math.abs(da[i + 2] - db[i + 2]) > 3)) return false;
+  }
+  return true;
 }
 
 function isTypingTarget(t) {
@@ -404,6 +424,9 @@ const App = {
       if (this.tool.deactivate) this.tool.deactivate(this);
       else this.tool.cancel?.(this);
     }
+    // Any drag in progress belonged to the old tool.
+    this.dragging = false;
+    this.selOffset = null;
     this.toolId = id;
     this.tool = t;
     t.activate?.(this);
@@ -465,7 +488,8 @@ const App = {
     if (!o || o.size == null) return;
     const s = o.size;
     const step = s < 10 ? 1 : s < 50 ? 5 : s < 100 ? 10 : 25;
-    o.size = clamp(s + dir * step, 1, this.toolId === 'text' ? 400 : 500);
+    const def = this.tool?.options?.find?.((x) => x.id === 'size');
+    o.size = clamp(s + dir * step, def?.min ?? 1, def?.max ?? (this.toolId === 'text' ? 400 : 500));
     this.buildOptions();
     this.requestRender();
   },
@@ -822,6 +846,7 @@ const App = {
       document.body.classList.remove('drop-target');
       if (!hasFiles(e)) return;
       e.preventDefault();
+      if (UI.dialogs.length) return; // a modal dialog holds uncommitted state
       // Dropping on the canvas adds layers; dropping on the tab bar (or with no document) opens new documents.
       const asLayers = !!this.doc && !!e.target.closest?.('#viewport');
       IO.handleFiles([...e.dataTransfer.files], asLayers);
@@ -897,7 +922,7 @@ const App = {
     const c = await blobToCanvas(blob);
     const clip = this.clipboard;
     // If it's what we copied ourselves, paste it back in place.
-    if (clip && clip.canvas.width === c.width && clip.canvas.height === c.height) this.pasteInternal();
+    if (clip && sameCanvasPixels(clip.canvas, c)) this.pasteInternal();
     else this.pasteCanvas(c, null);
   },
 
@@ -999,7 +1024,7 @@ const App = {
       ctx.globalCompositeOperation = 'destination-out';
       ctx.drawImage(d.selection, -l.x, -l.y);
     }
-    d.insertLayer(new Layer({ name: d.nextLayerName(), canvas: c }));
+    d.insertLayer(new Layer({ name: d.nextLayerName(), canvas: c, opacity: l.opacity, blend: l.blend }));
     d.commit(cut ? 'Layer via Cut' : 'Layer via Copy');
   },
 
@@ -1008,7 +1033,9 @@ const App = {
     if (!d.selection) { UI.toast('Make a selection first.'); return; }
     const r = await UI.promptNumber({ title: label, label: prompt, value: 5, min: 1, max: 200 });
     if (r == null || this.doc !== d) return;
-    d.setSelection(Sel.modify(d.selection, kind, r));
+    const next = Sel.modify(d.selection, kind, r);
+    if (Sel.analyze(next).empty) { UI.toast('That would leave nothing selected.'); return; }
+    d.setSelection(next);
     d.commit(label);
   },
 
@@ -1031,7 +1058,9 @@ const App = {
         const oc = orig.getContext('2d');
         oc.globalCompositeOperation = 'destination-out';
         oc.drawImage(mask, 0, 0);
-        cc.globalCompositeOperation = 'destination-over';
+        // The two halves are complementary, so add them; any "over" operator
+        // would leave soft selection edges partly transparent.
+        cc.globalCompositeOperation = 'lighter';
         cc.drawImage(orig, 0, 0);
       }
       return c;

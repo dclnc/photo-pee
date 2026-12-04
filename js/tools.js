@@ -153,10 +153,19 @@ Tools.move = {
     const dir = dirs[e.key];
     const l = app.doc?.activeLayer;
     if (!dir || !l || e.ctrlKey || e.metaKey || e.altKey) return false;
+    if (this.s) return true; // mid-drag: ignore rather than commit a half-dragged state
+    const d = app.doc;
     const step = e.shiftKey ? 10 : 1;
     l.x += dir[0] * step;
     l.y += dir[1] * step;
-    app.doc.commit('Nudge');
+    // Coalesce consecutive nudges of one layer so holding a key can't flush the undo history.
+    const top = d.history[d.historyIndex];
+    if (top && top.label === 'Nudge' && top.nudgeLayer === l.id && d.historyIndex === d.history.length - 1 && d.historyIndex > 0) {
+      d.history.pop();
+      d.historyIndex--;
+    }
+    d.commit('Nudge');
+    d.history[d.historyIndex].nudgeLayer = l.id;
     return true;
   },
 };
@@ -328,9 +337,14 @@ Tools.crop = {
     return false;
   },
   apply(app) {
-    const r = this.rect, d = app.doc;
+    const d = app.doc;
+    if (this.drag) return; // still dragging the rect out
+    let r = this.rect;
     if (!r || !d) { UI.toast('Drag on the image to choose a crop area first.'); return; }
     this.rect = null;
+    // The document may have been resized/rotated since the rect was drawn.
+    r = this.clampRect(r, d);
+    if (r.w < 1 || r.h < 1) { app.requestRender(); return; }
     d.cropTo(r.x, r.y, r.w, r.h);
     d.commit('Crop');
     app.fitView(true);
@@ -418,6 +432,10 @@ class PaintStroke {
     this.o = o;
     this.canvas = createCanvas(d.width, d.height);
     this.ctx = this.canvas.getContext('2d');
+    /* With a selection, `canvas` stays unmasked and `masked` holds the clipped
+     * copy; masking the stroke canvas in place would re-apply soft selection
+     * edges on every overlapping stamp and erode them. */
+    this.masked = d.selection ? createCanvas(d.width, d.height) : null;
     this.tip = makeTip(o.size, o.hardness, o.clone ? '#ffffff' : o.color);
     this.spacing = Math.max(0.5, o.size * 0.1);
     this.last = null;
@@ -428,7 +446,7 @@ class PaintStroke {
       c.drawImage(layer.canvas, layer.x, layer.y);
       c.globalAlpha = o.opacity;
       c.globalCompositeOperation = o.erase ? 'destination-out' : 'source-over';
-      c.drawImage(this.canvas, 0, 0);
+      c.drawImage(this.masked || this.canvas, 0, 0);
     };
   }
 
@@ -449,6 +467,8 @@ class PaintStroke {
       w = Math.max(1, tw * pr);
       px = x - w / 2;
       py = y - w / 2;
+      // A 1px tip must land on a whole pixel or it smears across four.
+      if (tw <= 3 && w === tw) { px = Math.floor(x) - 1; py = Math.floor(y) - 1; }
       this.ctx.drawImage(this.tip, px, py, w, w);
     }
     const r = this.dirty;
@@ -480,17 +500,21 @@ class PaintStroke {
     this.flush();
   }
 
-  /** Clip freshly painted pixels to the selection. */
+  /** Refresh the selection-clipped copy of the freshly painted area. */
   flush() {
     const r = this.dirty;
     this.dirty = null;
     const sel = this.doc.selection;
-    if (!r || !sel) return;
-    const c = this.ctx;
+    if (!r || !sel || !this.masked) return;
+    const x = Math.floor(r.x0) - 1, y = Math.floor(r.y0) - 1;
+    const w = Math.ceil(r.x1 - r.x0) + 3, h = Math.ceil(r.y1 - r.y0) + 3;
+    const c = this.masked.getContext('2d');
     c.save();
     c.beginPath();
-    c.rect(Math.floor(r.x0) - 1, Math.floor(r.y0) - 1, Math.ceil(r.x1 - r.x0) + 3, Math.ceil(r.y1 - r.y0) + 3);
+    c.rect(x, y, w, h);
     c.clip();
+    c.clearRect(x, y, w, h);
+    c.drawImage(this.canvas, 0, 0);
     c.globalCompositeOperation = 'destination-in';
     c.drawImage(sel, 0, 0);
     c.restore();
@@ -502,7 +526,7 @@ class PaintStroke {
     const ctx = l.prepareForPaint(d);
     ctx.globalAlpha = this.o.opacity;
     ctx.globalCompositeOperation = this.o.erase ? 'destination-out' : 'source-over';
-    ctx.drawImage(this.canvas, -l.x, -l.y);
+    ctx.drawImage(this.masked || this.canvas, -l.x, -l.y);
     d.commit(label);
   }
 

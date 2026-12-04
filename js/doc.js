@@ -97,9 +97,16 @@ class Doc {
     this.history.push(this.snapshot(label));
     if (this.history.length > MAX_HISTORY) this.history.shift();
     this.historyIndex = this.history.length - 1;
-    if (!initial) this.modified = true;
+    if (initial) this.markSaved();
+    else this.modified = true;
     this.invalidate();
     if (typeof App !== 'undefined') App.onDocChanged(this);
+  }
+
+  /** Remember the current history state as the saved one. */
+  markSaved() {
+    this.savedSnapshot = this.history[this.historyIndex];
+    this.modified = false;
   }
 
   get canUndo() { return this.historyIndex > 0; }
@@ -107,10 +114,15 @@ class Doc {
 
   jumpTo(i) {
     if (i < 0 || i >= this.history.length || i === this.historyIndex) return;
+    const w = this.width, h = this.height;
     this.historyIndex = i;
     this.restore(this.history[i]);
-    this.modified = true;
-    if (typeof App !== 'undefined') App.onDocChanged(this);
+    this.modified = this.history[i] !== this.savedSnapshot;
+    if (typeof App !== 'undefined') {
+      App.onDocChanged(this);
+      // The old pan/zoom is meaningless once the document size changes.
+      if ((w !== this.width || h !== this.height) && App.doc === this) App.fitView(true);
+    }
   }
 
   undo() { this.jumpTo(this.historyIndex - 1); }

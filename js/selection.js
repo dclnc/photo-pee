@@ -25,7 +25,9 @@ const Sel = {
 
   /** Combine an existing selection with a new shape. mode: replace|add|subtract|intersect */
   combine(old, shape, mode) {
-    if (!old || mode === 'replace') return shape;
+    if (mode === 'replace') return shape;
+    // Subtracting from / intersecting with nothing leaves nothing.
+    if (!old) return mode === 'add' ? shape : null;
     const c = cloneCanvas(old);
     const ctx = c.getContext('2d');
     ctx.globalCompositeOperation =

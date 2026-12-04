@@ -57,7 +57,7 @@ const IO = {
     };
     const blob = new Blob([JSON.stringify(data)], { type: 'application/json' });
     await IO.save(blob, doc.name + PROJECT_EXT, 'PhotoPee project', { 'application/json': [PROJECT_EXT] });
-    doc.modified = false;
+    doc.markSaved();
     App.updateUI();
   },
 
